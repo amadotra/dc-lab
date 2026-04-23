@@ -1,0 +1,1207 @@
+<!DOCTYPE html>
+<!--
+  DC Operations Dashboard
+  Author : Alex M | Melbourne
+  Purpose: Data Centre interview preparation — simulates live monitoring of
+           servers, network, incidents and system alerts.
+  Usage  : Open index.html directly in any modern browser — no server needed.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DC Operations Dashboard — Alex M</title>
+
+  <style>
+    /* ========================================================
+       RESET & BASE
+       ======================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      /* Colour palette — terminal-inspired */
+      --bg-base:      #0d0d0d;
+      --bg-panel:     #141414;
+      --bg-panel-hdr: #1a1a1a;
+      --border:       #2a2a2a;
+
+      --green:        #00e676;
+      --green-dim:    #1b5e20;
+      --amber:        #ffb300;
+      --amber-dim:    #4e3a00;
+      --red:          #ff1744;
+      --red-dim:      #4a0010;
+      --blue:         #40c4ff;
+      --grey:         #757575;
+
+      --text-primary:   #e0e0e0;
+      --text-secondary: #9e9e9e;
+
+      --font-mono: 'Courier New', Courier, monospace;
+      --font-ui:   'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+
+      --radius: 6px;
+      --gap:    16px;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-ui);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* ========================================================
+       LAYOUT — header → grid → footer
+       ======================================================== */
+    .page-wrapper {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      padding: var(--gap);
+      gap: var(--gap);
+    }
+
+    /* ========================================================
+       HEADER
+       ======================================================== */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-panel-hdr);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 20px;
+    }
+
+    .header h1 {
+      font-family: var(--font-mono);
+      font-size: 1.2rem;
+      color: var(--green);
+      letter-spacing: 2px;
+      text-transform: uppercase;
+    }
+
+    .header .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--green);
+    }
+
+    /* Blinking "LIVE" dot */
+    .pulse-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--green);
+      animation: pulse 1.4s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.2; }
+    }
+
+    /* ========================================================
+       DASHBOARD GRID — 2 × 2
+       ======================================================== */
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto auto;
+      gap: var(--gap);
+      flex: 1;
+    }
+
+    /* ========================================================
+       PANEL (shared styles)
+       ======================================================== */
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      background: var(--bg-panel-hdr);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .panel-header h2 {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--green);
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    .panel-header .panel-meta {
+      font-size: 0.75rem;
+      color: var(--grey);
+      font-family: var(--font-mono);
+    }
+
+    .panel-body {
+      padding: 12px;
+      flex: 1;
+      overflow-y: auto;
+    }
+
+    /* ========================================================
+       PANEL 1 — SERVER HEALTH
+       ======================================================== */
+    .server-row {
+      display: grid;
+      grid-template-columns: 90px 1fr 1fr 1fr 90px;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 6px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      border-radius: 4px;
+      transition: background 0.3s;
+    }
+
+    .server-row:last-child { border-bottom: none; }
+
+    /* Highlight rows when server is in bad shape */
+    .server-row.warning { background: var(--amber-dim); }
+    .server-row.critical { background: var(--red-dim); }
+
+    .server-name { color: var(--blue); font-weight: bold; }
+
+    /* Bar + label wrapper */
+    .metric-bar-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .metric-label {
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+    }
+
+    .bar-track {
+      background: #1e1e1e;
+      border-radius: 3px;
+      height: 8px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.6s ease, background 0.6s ease;
+    }
+
+    .bar-fill.ok      { background: var(--green); }
+    .bar-fill.warn    { background: var(--amber); }
+    .bar-fill.crit    { background: var(--red);   }
+
+    /* Status badge */
+    .status-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 3px;
+      font-size: 0.72rem;
+      font-weight: bold;
+      text-align: center;
+    }
+
+    .status-badge.online   { background: var(--green-dim);  color: var(--green); }
+    .status-badge.warning  { background: var(--amber-dim);  color: var(--amber); }
+    .status-badge.critical { background: var(--red-dim);    color: var(--red);   }
+
+    /* Column headers row */
+    .server-header-row {
+      display: grid;
+      grid-template-columns: 90px 1fr 1fr 1fr 90px;
+      gap: 8px;
+      padding: 4px 6px 8px;
+      font-size: 0.7rem;
+      color: var(--grey);
+      font-family: var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    /* ========================================================
+       PANEL 2 — NETWORK STATUS
+       ======================================================== */
+    .net-row {
+      display: grid;
+      grid-template-columns: 130px 1fr 80px 80px;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 6px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+    }
+
+    .net-row:last-child { border-bottom: none; }
+
+    .net-header-row {
+      display: grid;
+      grid-template-columns: 130px 1fr 80px 80px;
+      gap: 8px;
+      padding: 4px 6px 8px;
+      font-size: 0.7rem;
+      color: var(--grey);
+      font-family: var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .net-ip   { color: var(--blue); }
+    .net-name { color: var(--text-secondary); font-size: 0.75rem; }
+
+    /* Ping trend sparkline (SVG) */
+    .sparkline {
+      width: 100%;
+      height: 28px;
+    }
+
+    .ping-value.ok   { color: var(--green); }
+    .ping-value.warn { color: var(--amber); }
+    .ping-value.crit { color: var(--red);   }
+
+    .net-status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 4px;
+    }
+
+    .net-status-dot.ok   { background: var(--green); }
+    .net-status-dot.warn { background: var(--amber); }
+    .net-status-dot.crit { background: var(--red); animation: pulse 0.8s ease-in-out infinite; }
+
+    /* ========================================================
+       PANEL 3 — INCIDENT LOG
+       ======================================================== */
+    .incident-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .incident-entry {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      padding: 6px 10px;
+      border-radius: 4px;
+      border-left: 3px solid;
+      background: #1a1a1a;
+      word-break: break-word;
+      animation: slideIn 0.4s ease;
+    }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(-8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .incident-entry.info {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    .incident-entry.warning {
+      border-color: var(--amber);
+      color: var(--amber);
+    }
+
+    .incident-entry.critical {
+      border-color: var(--red);
+      color: var(--red);
+    }
+
+    /* ========================================================
+       PANEL 4 — SYSTEM ALERTS
+       ======================================================== */
+    .alerts-body {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .counter-display {
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      color: var(--text-primary);
+      background: var(--bg-panel-hdr);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .counter-display .counter-label { color: var(--text-secondary); }
+
+    .counter-display .counter-value {
+      font-size: 1.4rem;
+      font-weight: bold;
+      color: var(--amber);
+    }
+
+    .btn {
+      padding: 10px 18px;
+      border: none;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+
+    .btn:active { transform: scale(0.97); }
+    .btn:hover  { opacity: 0.85; }
+
+    .btn-drill {
+      background: var(--red);
+      color: #fff;
+    }
+
+    .btn-resolve {
+      background: var(--green);
+      color: #000;
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 10px;
+    }
+
+    /* Active alerts list inside panel 4 */
+    .active-alerts-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 160px;
+      overflow-y: auto;
+    }
+
+    .active-alert-item {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      padding: 5px 10px;
+      border-radius: 3px;
+      background: var(--red-dim);
+      color: var(--red);
+      border-left: 3px solid var(--red);
+      animation: slideIn 0.3s ease;
+    }
+
+    .no-alerts-msg {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--green);
+      text-align: center;
+      padding: 10px;
+    }
+
+    /* ========================================================
+       FOOTER
+       ======================================================== */
+    .footer {
+      background: var(--bg-panel-hdr);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .footer .footer-clock {
+      color: var(--green);
+      font-size: 0.85rem;
+    }
+
+    /* ========================================================
+       SCROLLBAR STYLING (Webkit)
+       ======================================================== */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg-base); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--grey); }
+
+    /* ========================================================
+       RESPONSIVE — stack to single column on narrow screens
+       ======================================================== */
+    @media (max-width: 900px) {
+      .dashboard-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<div class="page-wrapper">
+
+  <!-- ======================================================
+       HEADER
+       ====================================================== -->
+  <header class="header">
+    <h1>DC Operations Dashboard &mdash; Alex M | Melbourne</h1>
+    <div class="status-indicator">
+      <span class="pulse-dot"></span>
+      LIVE MONITORING
+    </div>
+  </header>
+
+  <!-- ======================================================
+       MAIN DASHBOARD GRID
+       ====================================================== -->
+  <main class="dashboard-grid">
+
+    <!-- ── PANEL 1 · SERVER HEALTH ─────────────────────────── -->
+    <section class="panel" id="panel-servers">
+      <div class="panel-header">
+        <h2>&#9632; Server Health</h2>
+        <span class="panel-meta" id="server-last-update">Updated: —</span>
+      </div>
+      <div class="panel-body">
+        <!-- Column labels -->
+        <div class="server-header-row">
+          <span>Server</span>
+          <span>CPU</span>
+          <span>RAM</span>
+          <span>Disk</span>
+          <span>Status</span>
+        </div>
+        <!-- Server rows are injected here by JS -->
+        <div id="server-list"></div>
+      </div>
+    </section>
+
+    <!-- ── PANEL 2 · NETWORK STATUS ────────────────────────── -->
+    <section class="panel" id="panel-network">
+      <div class="panel-header">
+        <h2>&#9632; Network Status</h2>
+        <span class="panel-meta" id="net-last-update">Updated: —</span>
+      </div>
+      <div class="panel-body">
+        <!-- Column labels -->
+        <div class="net-header-row">
+          <span>IP Address</span>
+          <span>Trend</span>
+          <span>Ping (ms)</span>
+          <span>Status</span>
+        </div>
+        <!-- Network rows are injected here by JS -->
+        <div id="network-list"></div>
+      </div>
+    </section>
+
+    <!-- ── PANEL 3 · INCIDENT LOG ───────────────────────────── -->
+    <section class="panel" id="panel-incidents">
+      <div class="panel-header">
+        <h2>&#9632; Incident Log</h2>
+        <span class="panel-meta" id="incident-count-label">0 entries</span>
+      </div>
+      <div class="panel-body">
+        <ul class="incident-list" id="incident-list">
+          <!-- Entries injected by JS -->
+        </ul>
+      </div>
+    </section>
+
+    <!-- ── PANEL 4 · SYSTEM ALERTS ──────────────────────────── -->
+    <section class="panel" id="panel-alerts">
+      <div class="panel-header">
+        <h2>&#9632; System Alerts</h2>
+        <span class="panel-meta">Manual Controls</span>
+      </div>
+      <div class="panel-body alerts-body">
+
+        <!-- Incident counter -->
+        <div class="counter-display">
+          <span class="counter-label">Incidents Today:</span>
+          <span class="counter-value" id="incidents-today">0</span>
+        </div>
+
+        <!-- Action buttons -->
+        <div class="btn-group">
+          <button class="btn btn-drill"   id="btn-drill"   onclick="triggerDrill()">
+            &#9888; TRIGGER DRILL
+          </button>
+          <button class="btn btn-resolve" id="btn-resolve" onclick="resolveAll()">
+            &#10003; RESOLVE ALL
+          </button>
+        </div>
+
+        <!-- Active critical alerts -->
+        <div>
+          <div style="font-family:var(--font-mono); font-size:0.75rem; color:var(--text-secondary); margin-bottom:6px; text-transform:uppercase; letter-spacing:1px;">
+            Active Alerts
+          </div>
+          <ul class="active-alerts-list" id="active-alerts-list">
+            <li class="no-alerts-msg" id="no-alerts-msg">&#10003; All systems nominal</li>
+          </ul>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ======================================================
+       FOOTER
+       ====================================================== -->
+  <footer class="footer">
+    <span>Monitoring by Alex M | Training for AWS | CDC | Microsoft</span>
+    <span class="footer-clock" id="footer-clock">—</span>
+  </footer>
+
+</div><!-- /.page-wrapper -->
+
+
+<!-- ======================================================
+     JAVASCRIPT
+     ====================================================== -->
+<script>
+/*
+ * ============================================================
+ *  DATA STORE — application state lives here
+ * ============================================================
+ */
+
+// Five simulated servers with initial values
+const servers = [
+  { id: 'SERVER-01', cpu: 0, ram: 0, disk: 0, status: 'ONLINE', forced: false },
+  { id: 'SERVER-02', cpu: 0, ram: 0, disk: 0, status: 'ONLINE', forced: false },
+  { id: 'SERVER-03', cpu: 0, ram: 0, disk: 0, status: 'ONLINE', forced: false },
+  { id: 'SERVER-04', cpu: 0, ram: 0, disk: 0, status: 'ONLINE', forced: false },
+  { id: 'SERVER-05', cpu: 0, ram: 0, disk: 0, status: 'ONLINE', forced: false },
+];
+
+// Four network targets with a small history for the sparkline
+const netTargets = [
+  { ip: '10.0.0.1',  label: 'Gateway',  ping: 0, history: [], failed: false },
+  { ip: '8.8.8.8',   label: 'DNS',      ping: 0, history: [], failed: false },
+  { ip: '10.0.1.50', label: 'Switch-A', ping: 0, history: [], failed: false },
+  { ip: '10.0.1.51', label: 'Switch-B', ping: 0, history: [], failed: false },
+];
+
+// Incident log — stores last 8 entries (newest first)
+const MAX_LOG_ENTRIES = 8;
+const incidentLog = [];
+
+// Active (unresolved) alerts shown in panel 4
+const activeAlerts = [];
+
+// Rolling incident counter for today
+let incidentsToday = 0;
+
+// Flag used to prevent drill spam
+let drillActive = false;
+
+
+/*
+ * ============================================================
+ *  UTILITIES
+ * ============================================================
+ */
+
+/**
+ * Returns a random integer between min and max (inclusive).
+ */
+function rand(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+/**
+ * Formats a Date object as "[YYYY-MM-DD HH:MM:SS]".
+ */
+function formatTimestamp(date) {
+  const pad = num => String(num).padStart(2, '0');
+  return `[${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+         `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}]`;
+}
+
+/**
+ * Returns the current timestamp string.
+ */
+function now() {
+  return formatTimestamp(new Date());
+}
+
+/**
+ * Determines whether a server should be WARNING or CRITICAL
+ * based on its metric values.
+ */
+function deriveServerStatus(cpu, ram, disk) {
+  if (cpu > 90 || disk > 95) return 'CRITICAL';
+  if (cpu > 85 || disk > 90 || ram > 90) return 'WARNING';
+  return 'ONLINE';
+}
+
+/**
+ * Returns a CSS class string for a metric bar fill ('ok', 'warn', 'crit').
+ */
+function barClass(value, warnThreshold = 75, critThreshold = 90) {
+  if (value >= critThreshold) return 'crit';
+  if (value >= warnThreshold) return 'warn';
+  return 'ok';
+}
+
+
+/*
+ * ============================================================
+ *  INCIDENT LOG
+ * ============================================================
+ */
+
+// Template message banks for auto-generated incidents
+const INFO_TEMPLATES = [
+  srv => `INFO: ${srv} completed scheduled backup successfully.`,
+  srv => `INFO: ${srv} BIOS health check passed — all sensors nominal.`,
+  srv => `INFO: ${srv} NIC link speed renegotiated to 10Gbps.`,
+  ()  => `INFO: UPS self-test completed — battery capacity 98%.`,
+  ()  => `INFO: Routine maintenance window acknowledged by NOC.`,
+  ()  => `INFO: Temperature sensors within acceptable range (22°C).`,
+  srv => `INFO: ${srv} OS patch KB5034441 applied successfully.`,
+];
+
+const WARN_TEMPLATES = [
+  srv => `WARNING: ${srv} CPU spike detected (${rand(86, 93)}%).`,
+  srv => `WARNING: ${srv} disk I/O latency elevated (${rand(200, 500)}ms).`,
+  srv => `WARNING: ${srv} memory pressure detected — swap utilisation at ${rand(60, 80)}%.`,
+  ()  => `WARNING: Switch-A fan speed reduced — possible blockage.`,
+  ()  => `WARNING: Uninterruptible power supply input voltage fluctuation detected.`,
+  ()  => `WARNING: Physical security door sensor on Rack-B held open > 30s.`,
+  srv => `WARNING: ${srv} NIC receive errors incrementing (${rand(10, 50)} errors/min).`,
+];
+
+const CRIT_TEMPLATES = [
+  srv => `CRITICAL: ${srv} unresponsive — IPMI heartbeat lost.`,
+  srv => `CRITICAL: ${srv} hardware fault — DIMM slot 2 ECC error rate exceeded threshold.`,
+  ()  => `CRITICAL: CRAC unit failure detected — ambient temperature rising (${rand(28, 35)}°C).`,
+  ()  => `CRITICAL: PDU-A Circuit-3 breaker tripped — power loss to Rack-C, Rack-D.`,
+  srv => `CRITICAL: ${srv} RAID array degraded — disk failure on slot 3.`,
+];
+
+/**
+ * Picks a random server ID string.
+ */
+function randomServer() {
+  return servers[rand(0, servers.length - 1)].id;
+}
+
+/**
+ * Picks one message template at random from the supplied array.
+ */
+function pickTemplate(templates) {
+  return templates[rand(0, templates.length - 1)];
+}
+
+/**
+ * Adds a new entry to the incident log, keeps the list at MAX_LOG_ENTRIES,
+ * and re-renders the log panel.
+ *
+ * @param {string} level   'info' | 'warning' | 'critical'
+ * @param {string} message Plain-text message (timestamp is added here).
+ */
+function addIncident(level, message) {
+  const entry = { level, text: `${now()} ${message}` };
+  incidentLog.unshift(entry);                        // newest first
+  if (incidentLog.length > MAX_LOG_ENTRIES) {
+    incidentLog.length = MAX_LOG_ENTRIES;            // trim to 8
+  }
+  incidentsToday++;
+  renderIncidentLog();
+  updateIncidentsCounter();
+}
+
+/**
+ * Auto-generates a realistic log entry with random level weighting:
+ *   60% INFO, 30% WARNING, 10% CRITICAL
+ */
+function autoGenerateIncident() {
+  const roll = rand(1, 10);
+  let level, template;
+
+  if (roll <= 6) {
+    level    = 'info';
+    template = pickTemplate(INFO_TEMPLATES);
+  } else if (roll <= 9) {
+    level    = 'warning';
+    template = pickTemplate(WARN_TEMPLATES);
+  } else {
+    level    = 'critical';
+    template = pickTemplate(CRIT_TEMPLATES);
+  }
+
+  addIncident(level, template(randomServer()));
+}
+
+
+/*
+ * ============================================================
+ *  RENDER FUNCTIONS — Server Health Panel
+ * ============================================================
+ */
+
+/**
+ * Builds a single metric bar HTML string.
+ */
+function metricBar(value, warnAt, critAt) {
+  const cls = barClass(value, warnAt, critAt);
+  return `
+    <div class="metric-bar-wrap">
+      <span class="metric-label">${value}%</span>
+      <div class="bar-track">
+        <div class="bar-fill ${cls}" style="width:${value}%"></div>
+      </div>
+    </div>`;
+}
+
+/**
+ * Re-renders the entire server list.
+ */
+function renderServers() {
+  const container = document.getElementById('server-list');
+  let html = '';
+
+  servers.forEach(s => {
+    const rowClass = s.status === 'CRITICAL' ? 'critical'
+                   : s.status === 'WARNING'  ? 'warning'
+                   : '';
+    const badgeClass = s.status.toLowerCase();
+
+    html += `
+      <div class="server-row ${rowClass}">
+        <span class="server-name">${s.id}</span>
+        ${metricBar(s.cpu,  85, 90)}
+        ${metricBar(s.ram,  80, 90)}
+        ${metricBar(s.disk, 85, 95)}
+        <span class="status-badge ${badgeClass}">${s.status}</span>
+      </div>`;
+  });
+
+  container.innerHTML = html;
+  document.getElementById('server-last-update').textContent =
+    'Updated: ' + new Date().toLocaleTimeString();
+}
+
+
+/*
+ * ============================================================
+ *  RENDER FUNCTIONS — Network Status Panel
+ * ============================================================
+ */
+
+/**
+ * Builds an SVG sparkline for a series of ping history values.
+ * @param {number[]} history   Array of ping values (up to 10 points).
+ */
+function buildSparkline(history) {
+  const W = 120, H = 28, PAD = 2;
+  if (history.length < 2) {
+    return `<svg class="sparkline" viewBox="0 0 ${W} ${H}"></svg>`;
+  }
+
+  const max  = Math.max(...history, 1);
+  const step = (W - PAD * 2) / (history.length - 1);
+
+  const points = history.map((v, i) => {
+    const x = PAD + i * step;
+    const y = H - PAD - ((v / max) * (H - PAD * 2));
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+
+  // Colour the line based on the latest value
+  const latest = history[history.length - 1];
+  const colour = latest > 100 ? '#ff1744' : latest > 60 ? '#ffb300' : '#00e676';
+
+  return `<svg class="sparkline" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <polyline points="${points}" fill="none" stroke="${colour}" stroke-width="1.5" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+/**
+ * Re-renders the network status panel.
+ */
+function renderNetwork() {
+  const container = document.getElementById('network-list');
+  let html = '';
+
+  netTargets.forEach(t => {
+    let pingClass, dotClass, pingDisplay;
+
+    if (t.failed) {
+      pingClass   = 'crit';
+      dotClass    = 'crit';
+      pingDisplay = 'TIMEOUT';
+    } else if (t.ping > 100) {
+      pingClass   = 'crit';
+      dotClass    = 'crit';
+      pingDisplay = t.ping + ' ms';
+    } else if (t.ping > 60) {
+      pingClass   = 'warn';
+      dotClass    = 'warn';
+      pingDisplay = t.ping + ' ms';
+    } else {
+      pingClass   = 'ok';
+      dotClass    = 'ok';
+      pingDisplay = t.ping + ' ms';
+    }
+
+    html += `
+      <div class="net-row">
+        <div>
+          <div class="net-ip">${t.ip}</div>
+          <div class="net-name">${t.label}</div>
+        </div>
+        ${buildSparkline(t.history)}
+        <span class="ping-value ${pingClass}">${pingDisplay}</span>
+        <span>
+          <span class="net-status-dot ${dotClass}"></span>
+          <span style="font-size:0.72rem; color:var(--${dotClass === 'ok' ? 'green' : dotClass === 'warn' ? 'amber' : 'red'})">
+            ${dotClass === 'ok' ? 'OK' : dotClass === 'warn' ? 'HIGH' : 'FAIL'}
+          </span>
+        </span>
+      </div>`;
+  });
+
+  container.innerHTML = html;
+  document.getElementById('net-last-update').textContent =
+    'Updated: ' + new Date().toLocaleTimeString();
+}
+
+
+/*
+ * ============================================================
+ *  RENDER FUNCTIONS — Incident Log Panel
+ * ============================================================
+ */
+
+function renderIncidentLog() {
+  const list = document.getElementById('incident-list');
+  list.innerHTML = incidentLog.map(e =>
+    `<li class="incident-entry ${e.level}">${escapeHtml(e.text)}</li>`
+  ).join('');
+
+  document.getElementById('incident-count-label').textContent =
+    incidentLog.length + ' entries';
+}
+
+/**
+ * Minimal HTML escaper — prevents accidental injection from template strings.
+ */
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+
+/*
+ * ============================================================
+ *  RENDER FUNCTIONS — System Alerts Panel
+ * ============================================================
+ */
+
+function updateIncidentsCounter() {
+  document.getElementById('incidents-today').textContent = incidentsToday;
+}
+
+function renderActiveAlerts() {
+  const list   = document.getElementById('active-alerts-list');
+  const noMsg  = document.getElementById('no-alerts-msg');
+
+  if (activeAlerts.length === 0) {
+    list.innerHTML = '';
+    list.appendChild(noMsg);
+    noMsg.style.display = '';
+    return;
+  }
+
+  noMsg.style.display = 'none';
+  list.innerHTML = activeAlerts.map(a =>
+    `<li class="active-alert-item">&#9888; ${escapeHtml(a)}</li>`
+  ).join('');
+}
+
+
+/*
+ * ============================================================
+ *  UPDATE LOOPS
+ * ============================================================
+ */
+
+/**
+ * Refreshes server metrics with realistic random walk values,
+ * then re-renders the panel.
+ */
+function updateServers() {
+  servers.forEach(s => {
+    // If a drill has forced this server critical, don't auto-update it
+    if (s.forced) return;
+
+    // Random walk: nudge values ±10 percentage points, clamp 1–99
+    s.cpu  = Math.min(99, Math.max(1, s.cpu  + rand(-10, 10)));
+    s.ram  = Math.min(99, Math.max(1, s.ram  + rand(-5,  8)));
+    s.disk = Math.min(99, Math.max(1, s.disk + rand(-2,  4)));
+
+    // Derive status from new values
+    const newStatus = deriveServerStatus(s.cpu, s.ram, s.disk);
+
+    // If a server just crossed into WARNING or CRITICAL, log it
+    if (newStatus !== s.status) {
+      if (newStatus === 'WARNING') {
+        addIncident('warning', `WARNING: ${s.id} performance degraded — CPU ${s.cpu}%, RAM ${s.ram}%, Disk ${s.disk}%.`);
+      } else if (newStatus === 'CRITICAL') {
+        addIncident('critical', `CRITICAL: ${s.id} resource saturation — immediate attention required.`);
+        pushActiveAlert(`${s.id} — CRITICAL resource saturation`);
+      }
+    }
+
+    s.status = newStatus;
+  });
+
+  renderServers();
+}
+
+/**
+ * Refreshes simulated ping values and re-renders the network panel.
+ */
+function updateNetwork() {
+  netTargets.forEach(t => {
+    // 5% chance of a simulated timeout
+    if (rand(1, 20) === 1) {
+      t.failed = true;
+      t.ping   = 0;
+      addIncident('critical', `CRITICAL: ${t.ip} (${t.label}) — ping TIMEOUT detected.`);
+      pushActiveAlert(`${t.ip} (${t.label}) — ping timeout`);
+    } else {
+      t.failed = false;
+      // Normal ping: 2–80ms; occasionally spike 80–200ms
+      t.ping = rand(1, 10) === 1 ? rand(80, 200) : rand(2, 80);
+    }
+
+    // Keep a rolling history of the last 10 readings for the sparkline
+    t.history.push(t.failed ? 200 : t.ping);
+    if (t.history.length > 10) t.history.shift();
+  });
+
+  renderNetwork();
+}
+
+/**
+ * Adds a message to the active-alerts list (deduplicated).
+ */
+function pushActiveAlert(msg) {
+  if (!activeAlerts.includes(msg)) {
+    activeAlerts.unshift(msg);
+  }
+  renderActiveAlerts();
+}
+
+
+/*
+ * ============================================================
+ *  BUTTON HANDLERS
+ * ============================================================
+ */
+
+/**
+ * TRIGGER DRILL — forces one server into CRITICAL state and
+ * adds a prominent incident log entry.
+ */
+function triggerDrill() {
+  if (drillActive) return;           // prevent stacking drills
+  drillActive = true;
+
+  // Pick a random server and force it critical
+  const target = servers[rand(0, servers.length - 1)];
+  target.cpu    = rand(91, 99);
+  target.ram    = rand(85, 95);
+  target.disk   = rand(91, 98);
+  target.status = 'CRITICAL';
+  target.forced = true;              // prevent auto-update from resetting it
+
+  const msg = `CRITICAL: DRILL ACTIVATED — ${target.id} forced critical state. CPU ${target.cpu}%, Disk ${target.disk}%.`;
+  addIncident('critical', msg);
+  pushActiveAlert(`DRILL — ${target.id} forced CRITICAL`);
+
+  renderServers();
+
+  // Auto-clear the "forced" flag after 30 seconds so it can recover naturally
+  setTimeout(() => {
+    target.forced = false;
+    drillActive   = false;
+  }, 30000);
+}
+
+/**
+ * RESOLVE ALL — resets every server and network target to a
+ * healthy baseline and clears active alerts.
+ */
+function resolveAll() {
+  // Reset all servers to healthy baseline values
+  servers.forEach(s => {
+    s.cpu    = rand(20, 60);
+    s.ram    = rand(30, 65);
+    s.disk   = rand(20, 55);
+    s.status = 'ONLINE';
+    s.forced = false;
+  });
+
+  // Reset network targets
+  netTargets.forEach(t => {
+    t.ping   = rand(5, 40);
+    t.failed = false;
+    t.history.push(t.ping);
+    if (t.history.length > 10) t.history.shift();
+  });
+
+  // Clear active alerts
+  activeAlerts.length = 0;
+  drillActive = false;
+
+  addIncident('info', 'INFO: RESOLVE ALL issued by operator — all systems returned to nominal state.');
+  renderServers();
+  renderNetwork();
+  renderActiveAlerts();
+}
+
+
+/*
+ * ============================================================
+ *  FOOTER CLOCK
+ * ============================================================
+ */
+
+function updateClock() {
+  const currentDate = new Date();
+  document.getElementById('footer-clock').textContent =
+    currentDate.toLocaleDateString('en-AU', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }) +
+    '  ' +
+    currentDate.toLocaleTimeString('en-AU');
+}
+
+
+/*
+ * ============================================================
+ *  INITIALISATION
+ * ============================================================
+ */
+
+/**
+ * Seeds every server with realistic starting values.
+ */
+function initServers() {
+  servers.forEach(s => {
+    s.cpu  = rand(20, 70);
+    s.ram  = rand(30, 65);
+    s.disk = rand(15, 60);
+    s.status = deriveServerStatus(s.cpu, s.ram, s.disk);
+  });
+}
+
+/**
+ * Seeds the network targets with initial pings and a short history.
+ */
+function initNetwork() {
+  netTargets.forEach(t => {
+    for (let i = 0; i < 5; i++) {
+      const p = rand(5, 50);
+      t.history.push(p);
+    }
+    t.ping = t.history[t.history.length - 1];
+  });
+}
+
+/**
+ * Adds a handful of starter log entries to fill the panel on load.
+ */
+function initLog() {
+  const starters = [
+    ['info',    'INFO: Monitoring system started — all watchers active.'],
+    ['info',    'INFO: DC Operations Dashboard loaded successfully.'],
+    ['info',    `INFO: SERVER-01 scheduled health check passed — uptime 99.98%.`],
+    ['info',    'INFO: UPS battery status: 100% — on mains power.'],
+    ['warning', 'WARNING: SERVER-04 elevated temperature detected (26°C) — within limits.'],
+  ];
+
+  // Add in reverse so newest appears at top
+  starters.reverse().forEach(([level, msg]) => {
+    incidentLog.push({ level, text: `${now()} ${msg}` });
+  });
+  incidentsToday = starters.length;
+}
+
+/**
+ * Main entry point.
+ */
+function init() {
+  initServers();
+  initNetwork();
+  initLog();
+
+  // Initial renders
+  renderServers();
+  renderNetwork();
+  renderIncidentLog();
+  renderActiveAlerts();
+  updateIncidentsCounter();
+  updateClock();
+
+  // ── Update intervals ──────────────────────────────────────
+  // Server health:  every 5 seconds
+  setInterval(updateServers,         5000);
+
+  // Network status: every 6 seconds
+  setInterval(updateNetwork,         6000);
+
+  // Auto-incident:  every 15 seconds
+  setInterval(autoGenerateIncident, 15000);
+
+  // Footer clock:   every second
+  setInterval(updateClock,           1000);
+}
+
+// Start the dashboard when the DOM is ready
+document.addEventListener('DOMContentLoaded', init);
+</script>
+
+</body>
+</html>
